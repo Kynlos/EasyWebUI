@@ -1,0 +1,13 @@
+{
+    "name": "easywebui-root",
+    "version": "1.0.0",
+    "private": true,
+    "scripts": {
+        "start": "npm run dev",
+        "dev": "concurrently \"cd ui && npm run dev\" \"cd docs && npm run docs:dev\" \"go run cmd/easywebui/main.go\"",
+        "stop": "taskkill /F /IM node.exe /IM go.exe /IM main.exe /T || exit 0"
+    },
+    "devDependencies": {
+        "concurrently": "^8.2.2"
+    }
+}
