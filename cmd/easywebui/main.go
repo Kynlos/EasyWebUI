@@ -28,8 +28,6 @@ func main() {
 	dataDirFlag := flag.String("data-dir", "", "Directory to store database and files (defaults to ./data)")
 	flag.Parse()
 
-	fmt.Printf("Starting EasyWebUI on %s:%s...\n", *host, *port)
-
 	// Initialize OpenTelemetry
 	tp, err := telemetry.InitTracer()
 	if err != nil {
@@ -191,7 +189,16 @@ func main() {
 	})
 
 	addr := fmt.Sprintf("%s:%s", *host, *port)
-	fmt.Printf("Server listening on http://%s\n", addr)
+
+	fmt.Println("\n==================================================")
+	fmt.Println("🚀 EasyWebUI is running!")
+	fmt.Println("==================================================")
+	fmt.Printf("🌐 Local URL: http://localhost:%s\n", *port)
+	if *host != "127.0.0.1" && *host != "localhost" {
+		fmt.Printf("🌐 Network URL: http://%s:%s\n", *host, *port)
+	}
+	fmt.Println("==================================================\n")
+
 	if err := http.ListenAndServe(addr, nil); err != nil {
 		log.Fatalf("Failed to start server: %v", err)
 	}

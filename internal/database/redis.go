@@ -15,7 +15,7 @@ var RedisClient *redis.Client
 func InitRedis() {
 	redisURL := os.Getenv("REDIS_URL")
 	if redisURL == "" {
-		log.Println("REDIS_URL not set, skipping Redis initialization. Using in-memory fallback if needed.")
+		// Silently skip if not set to keep startup clean
 		return
 	}
 
@@ -34,6 +34,4 @@ func InitRedis() {
 	if err != nil {
 		log.Fatalf("Failed to connect to Redis: %v", err)
 	}
-
-	log.Println("Redis connection established")
 }
