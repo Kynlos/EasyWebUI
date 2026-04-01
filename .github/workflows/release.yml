@@ -1,0 +1,95 @@
+name: Build and Release
+
+on:
+  push:
+    tags:
+      - 'v*' # Trigger on version tags (e.g., v1.0.0)
+
+jobs:
+  build:
+    name: Build for ${{ matrix.os }} (${{ matrix.arch }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - os: linux
+            arch: amd64
+            goos: linux
+            goarch: amd64
+            ext: .tar.gz
+          - os: linux
+            arch: arm64
+            goos: linux
+            goarch: arm64
+            ext: .tar.gz
+          - os: windows
+            arch: amd64
+            goos: windows
+            goarch: amd64
+            ext: .zip
+          - os: darwin
+            arch: amd64
+            goos: darwin
+            goarch: amd64
+            ext: .tar.gz
+          - os: darwin
+            arch: arm64
+            goos: darwin
+            goarch: arm64
+            ext: .tar.gz
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+
+      - name: Install UI Dependencies
+        run: cd ui && npm ci
+
+      - name: Build UI
+        run: cd ui && npm run build
+
+      - name: Build Go Binary
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: 0 # Important for cross-compiling SQLite (might need adjustments if using CGO SQLite)
+        run: |
+          # Note: If using glebarez/sqlite (pure Go), CGO_ENABLED=0 is fine.
+          # If using mattn/go-sqlite3, cross-compilation is much harder and requires C/C++ toolchains.
+          # Assuming glebarez/sqlite is used based on typical "easy" setups.
+          
+          BINARY_NAME=easywebui
+          if [ "${{ matrix.goos }}" = "windows" ]; then
+            BINARY_NAME=easywebui.exe
+          fi
+          
+          go build -o $BINARY_NAME cmd/easywebui/main.go
+
+      - name: Package Binary
+        run: |
+          ASSET_NAME=easywebui_${{ matrix.os }}_${{ matrix.arch }}${{ matrix.ext }}
+          
+          if [ "${{ matrix.ext }}" = ".zip" ]; then
+            zip $ASSET_NAME easywebui.exe
+          else
+            tar -czvf $ASSET_NAME easywebui
+          fi
+          
+          echo "ASSET_NAME=$ASSET_NAME" >> $GITHUB_ENV
+
+      - name: Upload Release Asset
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ env.ASSET_NAME }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

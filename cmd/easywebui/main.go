@@ -1,22 +1,34 @@
 package main
 
 import (
+	"context"
+	"embed"
+	"flag"
 	"fmt"
+	"io"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 
-	"context"
-
 	"github.com/Kynlos/EasyWebUI/internal/api"
 	"github.com/Kynlos/EasyWebUI/internal/database"
 	"github.com/Kynlos/EasyWebUI/internal/telemetry"
 )
 
+//go:embed all:ui/dist
+var uiFS embed.FS
+
 func main() {
-	fmt.Println("Starting EasyWebUI...")
+	// Command-line flags
+	host := flag.String("host", "127.0.0.1", "Host IP to bind to (e.g., 127.0.0.1 for local, 0.0.0.0 for public)")
+	port := flag.String("port", "8080", "Port to listen on")
+	dataDirFlag := flag.String("data-dir", "", "Directory to store database and files (defaults to ./data)")
+	flag.Parse()
+
+	fmt.Printf("Starting EasyWebUI on %s:%s...\n", *host, *port)
 
 	// Initialize OpenTelemetry
 	tp, err := telemetry.InitTracer()
@@ -26,10 +38,18 @@ func main() {
 	defer telemetry.ShutdownTracer(context.Background(), tp)
 
 	// Determine data directory
-	dataDir := os.Getenv("EASYWEBUI_DATA_DIR")
+	dataDir := *dataDirFlag
 	if dataDir == "" {
-		// Default to a local data directory for development
-		dataDir = "./data"
+		dataDir = os.Getenv("EASYWEBUI_DATA_DIR")
+		if dataDir == "" {
+			// Default to a local data directory for development
+			dataDir = "./data"
+		}
+	}
+
+	// Ensure data directory exists
+	if err := os.MkdirAll(dataDir, 0755); err != nil {
+		log.Fatalf("Failed to create data directory: %v", err)
 	}
 
 	// Initialize Database
@@ -131,13 +151,48 @@ func main() {
 	// WebSocket Endpoint for real-time chat streaming
 	http.HandleFunc("/ws", api.WebSocketHandler)
 
-	// Serve static files from the React build
-	fs := http.FileServer(http.Dir("./ui/dist"))
-	http.Handle("/", fs)
+	// Serve embedded static files from the React build
+	distFS, err := fs.Sub(uiFS, "ui/dist")
+	if err != nil {
+		log.Fatalf("Failed to load embedded UI files: %v", err)
+	}
 
-	port := ":8080"
-	fmt.Printf("Server listening on port %s\n", port)
-	if err := http.ListenAndServe(port, nil); err != nil {
+	// Custom file server handler to support React Router (SPA fallback to index.html)
+	fileServer := http.FileServer(http.FS(distFS))
+	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		// Check if the requested file exists in the embedded FS
+		path := r.URL.Path
+		if path == "/" {
+			path = "index.html"
+		} else {
+			path = strings.TrimPrefix(path, "/")
+		}
+
+		_, err := distFS.Open(path)
+		if os.IsNotExist(err) {
+			// File not found, serve index.html for SPA routing
+			indexFile, err := distFS.Open("index.html")
+			if err != nil {
+				http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+				return
+			}
+			defer indexFile.Close()
+
+			stat, _ := indexFile.Stat()
+			http.ServeContent(w, r, "index.html", stat.ModTime(), indexFile.(io.ReadSeeker))
+			return
+		} else if err != nil {
+			http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+			return
+		}
+
+		// File exists, serve it normally
+		fileServer.ServeHTTP(w, r)
+	})
+
+	addr := fmt.Sprintf("%s:%s", *host, *port)
+	fmt.Printf("Server listening on http://%s\n", addr)
+	if err := http.ListenAndServe(addr, nil); err != nil {
 		log.Fatalf("Failed to start server: %v", err)
 	}
 }
