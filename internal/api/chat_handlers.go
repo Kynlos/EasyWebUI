@@ -237,13 +237,10 @@ func AddMessageHandler(w http.ResponseWriter, r *http.Request) {
 		log.Printf("[AddMessage] No explicit provider, falling back to model-name heuristic for model=%q", req.Model)
 		modelLower := strings.ToLower(req.Model)
 
-		if settingsMap["groq_api_key"] != "" && (strings.Contains(modelLower, "llama") || strings.Contains(modelLower, "mixtral") || strings.Contains(modelLower, "gemma") || strings.Contains(modelLower, "whisper") || strings.Contains(modelLower, "deepseek")) {
-			groqURL := settingsMap["groq_url"]
-			if groqURL == "" {
-				groqURL = "https://api.groq.com/openai/v1"
-			}
-			provider = llm.NewOpenAIProvider(groqURL, settingsMap["groq_api_key"])
-		} else if settingsMap["openai_api_key"] != "" && (strings.Contains(modelLower, "gpt") || strings.Contains(modelLower, "o1") || strings.Contains(modelLower, "o3")) {
+		// Check if it's an Ollama model first (they usually don't have standard prefixes like gpt- or claude-)
+		// But we should only fallback to Ollama if we don't have a strong match for another provider
+
+		if settingsMap["openai_api_key"] != "" && (strings.Contains(modelLower, "gpt") || strings.Contains(modelLower, "o1") || strings.Contains(modelLower, "o3")) {
 			openAIURL := settingsMap["openai_url"]
 			if openAIURL == "" {
 				openAIURL = "https://api.openai.com/v1"
@@ -257,6 +254,12 @@ func AddMessageHandler(w http.ResponseWriter, r *http.Request) {
 			provider = llm.NewAnthropicProvider(anthropicURL, settingsMap["anthropic_api_key"])
 		} else if settingsMap["google_api_key"] != "" && strings.Contains(modelLower, "gemini") {
 			provider = llm.NewGoogleProvider(settingsMap["google_url"], settingsMap["google_api_key"])
+		} else if settingsMap["groq_api_key"] != "" && (strings.Contains(modelLower, "llama") || strings.Contains(modelLower, "mixtral") || strings.Contains(modelLower, "gemma") || strings.Contains(modelLower, "whisper") || strings.Contains(modelLower, "deepseek")) {
+			groqURL := settingsMap["groq_url"]
+			if groqURL == "" {
+				groqURL = "https://api.groq.com/openai/v1"
+			}
+			provider = llm.NewOpenAIProvider(groqURL, settingsMap["groq_api_key"])
 		} else {
 			ollamaURL := settingsMap["ollama_url"]
 			if ollamaURL == "" {
